@@ -97,6 +97,10 @@ def normalizar_boleta(raw: dict) -> dict:
     if row["numero_serie"] and not row["numero_medidor"]:
         row["numero_medidor"] = solo_numeros(row["numero_serie"])
         row["numero_serie"] = ""
+    elif row["numero_serie"] and row["numero_medidor"] and not row["estado"]:
+        row["estado"] = row["numero_medidor"]
+        row["numero_medidor"] = solo_numeros(row["numero_serie"])
+        row["numero_serie"] = ""
     return {key: _valor_o_guion(val) for key, val in row.items()}
 
 
