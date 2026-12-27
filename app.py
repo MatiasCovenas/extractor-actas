@@ -1,7 +1,7 @@
 import os
 import tempfile
-from pathlib import Path
-from urllib.parse import quote
+from datetime import datetime, timedelta, timezone
+from pathlib import Path     
 
 import streamlit as st
 
@@ -1002,6 +1002,21 @@ def obtener_config(clave: str, default: str = "") -> str:
         return default
 
 
+LIMA_TZ = timezone(timedelta(hours=-5))
+
+def generar_nombre_excel(boletas: list[dict], materiales: list[dict], prefijo: str = "") -> str:
+    if boletas and materiales:
+        tipo = "boletas_y_materiales"
+    elif boletas:
+        tipo = "boletas"
+    elif materiales:
+        tipo = "materiales"
+    else:
+        tipo = "reporte"
+    sello = datetime.now(LIMA_TZ).strftime("%Y-%m-%d_%H-%M")
+    return f"{prefijo}_{tipo}_{sello}.xlsx" if prefijo else f"{tipo}_{sello}.xlsx"
+
+
 def formatear_vista(rows: list[dict], cols: tuple) -> list[dict]:
     return [{titulo: row.get(key, EMPTY_VALUE) for titulo, key, _ in cols} for row in rows]
 
@@ -1143,15 +1158,8 @@ def resumir_extraccion(n_boletas: int, n_materiales: int, errores: int) -> str:
     return f"{verbo} {base} sin errores de lectura."
 
 
-def render_footer(texto_izq: str, texto_der: str = "Salida: reporte_actas.xlsx"):
-    _html(
-        f"""
-        <div class="app-footer">
-            <span>{texto_izq}</span>
-            <span>{texto_der}</span>
-        </div>
-        """
-    )
+def render_footer(texto_izq: str):
+    _html(f'<div class="app-footer"><span>{texto_izq}</span></div>')
 
 
 def render_historial():
@@ -1163,67 +1171,116 @@ def render_historial():
     todas_boletas = listar_boletas_historial()
     todos_materiales = listar_materiales_historial()
 
-    c1, c2 = st.columns([2, 1], gap="medium")
-    with c1:
-        st.markdown(f"**{len(lotes)}** lotes guardados · **{len(todas_boletas)}** boletas únicas registradas")
-    with c2:
-        if todas_boletas or todos_materiales:
-            excel_global = exportar_excel_bytes(todas_boletas, todos_materiales)
-            st.download_button(
-                "Descargar consolidado (.xlsx)",
-                data=excel_global,
-                file_name="historial_consolidado.xlsx",
-                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                use_container_width=True,
-                key="dl_consolidado_hist",
-            )
-
-    for item in lotes:
-        with st.container(border=True):
-            col_info, col_ver, col_dl, col_del = st.columns([3.2, 0.9, 1.1, 0.8], gap="small")
-            with col_info:
-                st.markdown(
-                    f"**Lote #{item['id']}** · {item['fecha']}  \n"
-                    f"{item['n_boletas']} boletas · {item['n_materiales']} materiales · {item['archivos']}"
-                )
-            with col_ver:
-                if st.button("Ver", key=f"ver_lote_{item['id']}", use_container_width=True):
-                    cargado = cargar_lote(item["id"])
-                    if cargado:
-                        st.session_state["resultado"] = cargado
-                        st.session_state["finalizado"] = True
-                        st.rerun()
-            with col_dl:
-                cargado_dl = cargar_lote(item["id"])
-                if cargado_dl:
-                    st.download_button(
-                        "Excel",
-                        data=cargado_dl[0],
-                        file_name=f"reporte_lote_{item['id']}.xlsx",
-                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        key=f"dl_lote_{item['id']}",
-                        use_container_width=True,
-                    )
-            with col_del:
-                if st.button("Borrar", key=f"del_lote_{item['id']}", use_container_width=True):
-                    eliminar_lote(item["id"])
-                    st.rerun()
-
-    st.markdown('<div style="height: 0.75rem;"></div>', unsafe_allow_html=True)
-    filtro = st.text_input(
-        "Buscar boleta ya extraída",
-        placeholder="Escribe N° Boleta, suministro, N° orden o dirección...",
-        key="buscar_historial",
+    seccion = st.radio(
+        "Sección del historial",
+        ["Boletas", "Manual / Materiales", "Lotes"],
+        captions=[
+            f"{len(todas_boletas)} únicas",
+            f"{len(todos_materiales)} registros",
+            f"{len(lotes)} guardados",
+        ],
+        horizontal=True,
+        label_visibility="collapsed",
+        key="seccion_historial",
     )
-    filas = listar_boletas_historial(filtro)
-    if filas:
-        vista = [
-            {"Extraída": r["fecha_extraccion"], **formatear_vista([r], COLS_BOLETA)[0]}
-            for r in filas
-        ]
-        st.dataframe(vista, use_container_width=True, hide_index=True)
+    st.markdown('<div style="height: 0.65rem;"></div>', unsafe_allow_html=True)
+
+    if seccion == "Boletas":
+        c1, c2 = st.columns([2, 1], gap="medium")
+        with c1:
+            filtro_b = st.text_input(
+                "Buscar boleta ya extraída",
+                placeholder="N° Boleta, suministro, N° orden o dirección...",
+                key="buscar_historial_boletas",
+            )
+        with c2:
+            st.markdown('<div style="height: 1.7rem;"></div>', unsafe_allow_html=True)
+            if todas_boletas:
+                st.download_button(
+                    "⬇ Descargar todas las boletas (.xlsx)",
+                    data=exportar_excel_bytes(todas_boletas, []),
+                    file_name=generar_nombre_excel(todas_boletas, [], "historial"),
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    use_container_width=True,
+                    key="dl_todas_boletas",
+                )
+        filas_b = listar_boletas_historial(filtro_b)
+        if filas_b:
+            vista_b = [
+                {"Extraída": r["fecha_extraccion"], **formatear_vista([r], COLS_BOLETA)[0]}
+                for r in filas_b
+            ]
+            st.dataframe(vista_b, use_container_width=True, hide_index=True)
+        else:
+            st.info("No hay boletas registradas con ese filtro.")
+
+    elif seccion == "Manual / Materiales":
+        c1, c2 = st.columns([2, 1], gap="medium")
+        with c1:
+            filtro_m = st.text_input(
+                "Buscar en materiales",
+                placeholder="Sección, código, material o N° Boleta / Ref...",
+                key="buscar_historial_materiales",
+            )
+        with c2:
+            st.markdown('<div style="height: 1.7rem;"></div>', unsafe_allow_html=True)
+            if todos_materiales:
+                st.download_button(
+                    "⬇ Descargar todo manual (.xlsx)",
+                    data=exportar_excel_bytes([], todos_materiales),
+                    file_name=generar_nombre_excel([], todos_materiales, "historial"),
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    use_container_width=True,
+                    key="dl_todos_materiales",
+                )
+        termino = filtro_m.strip().upper()
+        filas_m = (
+            [
+                m for m in todos_materiales
+                if termino in str(m.get("seccion", "")).upper()
+                or termino in str(m.get("codigo", "")).upper()
+                or termino in str(m.get("material", "")).upper()
+                or termino in str(m.get("referencia", "")).upper()
+            ]
+            if termino
+            else todos_materiales
+        )
+        if filas_m:
+            st.dataframe(formatear_vista(filas_m, COLS_MATERIAL), use_container_width=True, hide_index=True)
+        else:
+            st.info("No hay registros de materiales con ese filtro.")
+
     else:
-        st.info("No se encontraron boletas con ese filtro.")
+        for item in lotes:
+            with st.container(border=True):
+                col_info, col_ver, col_dl, col_del = st.columns([3.2, 0.9, 1.1, 0.8], gap="small")
+                with col_info:
+                    st.markdown(
+                        f"**Lote #{item['id']}** · {item['fecha']}  \n"
+                        f"{item['n_boletas']} boletas · {item['n_materiales']} materiales · {item['archivos']}"
+                    )
+                with col_ver:
+                    if st.button("Ver", key=f"ver_lote_{item['id']}", use_container_width=True):
+                        cargado = cargar_lote(item["id"])
+                        if cargado:
+                            st.session_state["resultado"] = cargado
+                            st.session_state["finalizado"] = True
+                            st.rerun()
+                with col_dl:
+                    cargado_dl = cargar_lote(item["id"])
+                    if cargado_dl:
+                        st.download_button(
+                            "Excel",
+                            data=cargado_dl[0],
+                            file_name=generar_nombre_excel(cargado_dl[1], cargado_dl[2], f"lote_{item['id']}"),
+                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            key=f"dl_lote_{item['id']}",
+                            use_container_width=True,
+                        )
+                with col_del:
+                    if st.button("Borrar", key=f"del_lote_{item['id']}", use_container_width=True):
+                        eliminar_lote(item["id"])
+                        st.rerun()
 
 
 def main():
@@ -1445,15 +1502,16 @@ def main():
                 """
             )
         with col_dl:
+            nombre_archivo = generar_nombre_excel(boletas, materiales)
             _html('<div class="dl-spacer"></div>')
             st.download_button(
                 "⬇ Descargar Excel (.xlsx)",
                 data=excel_bytes,
-                file_name="reporte_actas.xlsx",
+                file_name=nombre_archivo,
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 use_container_width=True,
             )
-            _html(f'<div class="dl-meta">reporte_actas.xlsx · {hojas_txt}</div>')
+            _html(f'<div class="dl-meta">{nombre_archivo} · {hojas_txt}</div>')
             duplicadas = sum(1 for b in boletas if "DUPLICADA" in b.get("revision", ""))
             if duplicadas:
                 solo_nuevas = [b for b in boletas if "DUPLICADA" not in b.get("revision", "")]
@@ -1461,7 +1519,7 @@ def main():
                     st.download_button(
                         "Descargar solo nuevas (.xlsx)",
                         data=exportar_excel_bytes(solo_nuevas, materiales),
-                        file_name="reporte_actas_nuevas.xlsx",
+                        file_name=generar_nombre_excel(solo_nuevas, materiales, "nuevas"),
                         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         use_container_width=True,
                         key="dl_solo_nuevas",
