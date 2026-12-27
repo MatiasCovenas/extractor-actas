@@ -24,6 +24,9 @@ Reglas:
 - Usa "" cuando un campo esté en blanco o tachado con una línea diagonal (/).
 - En "hora", usa SIEMPRE dos puntos para separar horas y minutos (formato "HH:MM", por ejemplo "10:50", nunca "10.50" ni "10 50").
 - En "RESULTADO DE LA INSPECCIÓN", extrae numero_serie, numero_medidor, marca y estado de la columna ENCONTRADO (solo usa INSTALADO si ENCONTRADO está vacío).
+- NO desplaces los valores hacia arriba ni pongas el primer número que veas en "numero_serie".
+- La fila "N° DE SERIE" suele estar EN BLANCO. Si está vacía, devuelve "-" en "numero_serie".
+- La fila "N° DE MEDIDOR" está DEBAJO de "N° DE SERIE" y ENCIMA de "MARCA" (ej. SAMSUNG). El número que está justo encima de "MARCA" va en "numero_medidor", NUNCA en "numero_serie".
 - En "numero_medidor", SOLO se ingresan números (dígitos), nunca letras. Si algún trazo parece letra (O, I, l, S, B, Z, G), interprétalo como el dígito más parecido (0, 1, 5, 8, 2, 6).
 - En "marca", SOLO se ingresan letras y espacios, nunca números. Si algún trazo parece número (0, 1, 3, 5, 6, 8, 2), interprétalo como la letra más parecida (O, I, E, S, G, B, Z).
 - En "estado", SOLO se ingresan números (dígitos), nunca letras. Si algún trazo parece letra (O, I, l, S, B, Z, G), interprétalo como el dígito más parecido (0, 1, 5, 8, 2, 6).
