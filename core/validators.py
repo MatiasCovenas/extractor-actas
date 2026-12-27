@@ -93,6 +93,10 @@ def normalizar_boleta(raw: dict) -> dict:
     row["marca"] = solo_letras(row["marca"])
     row["estado"] = solo_numeros(row["estado"])
     row["firma_cliente"] = normalizar_firma(raw.get("firma_cliente"))
+
+    if row["numero_serie"] and not row["numero_medidor"]:
+        row["numero_medidor"] = solo_numeros(row["numero_serie"])
+        row["numero_serie"] = ""
     return {key: _valor_o_guion(val) for key, val in row.items()}
 
 
