@@ -1,5 +1,0 @@
-streamlit
-google-genai
-openpyxl
-pypdfium2
-Pillow
