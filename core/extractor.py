@@ -1,9 +1,11 @@
 import time
 import re 
+import pytesseract
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from io import BytesIO
 from pathlib import Path
+from PIL import Image, ImageOps
 
 from core.prompts import PROMPT_BOLETA, PROMPT_MATERIAL
 from core.validators import limpiar_json, normalizar_boleta, normalizar_material
@@ -23,6 +25,29 @@ JPEG_QUALITY = 85
 _MIN_INTERVALO = 4.2
 _ultima_llamada = None
 _RE_RETRY = re.compile(r"retry in ([\d.]+)s|['\"]retryDelay['\"]\s*:\s*['\"]([\d.]+)s['\"]", re.IGNORECASE)
+
+def _corregir_angulo(img: Image.Image) -> tuple[Image.Image, bool]:
+    rotada = img.getexif().get(274, 1) != 1
+    if rotada:
+        img = ImageOps.exif_transpose(img)
+    try:
+        muestra = img.convert("L")
+        muestra.thumbnail((800, 800))
+        osd = pytesseract.image_to_osd(
+            muestra,
+            output_type=pytesseract.Output.DICT,
+        )
+        angulo = int(osd.get("rotate", 0))
+        conf = float(osd.get("orientation_conf", 0))
+        if conf >= 1.5:
+            if angulo in (90, 180, 270):
+                return img.rotate(-angulo, expand=True), True
+            return img, rotada
+    except Exception:
+        pass
+    if img.width > img.height:
+        return img.rotate(90, expand=True), True
+    return img, rotada
 
 def _espera_429(mensaje: str, intento: int) -> float:
     m = _RE_RETRY.search(mensaje)
@@ -67,8 +92,9 @@ def contar_paginas(ruta: Path) -> int:
         pdf.close()
 
 
-def _optimizar_imagen_pil(img) -> tuple[bytes, str]:
-    from PIL import Image
+def _optimizar_imagen_pil(img, corregir_angulo: bool = True) -> tuple[bytes, str]:
+    if corregir_angulo:
+        img, _ = _corregir_angulo(img)
 
     if img.mode in ("RGBA", "LA", "P"):
         img = img.convert("RGB")
@@ -86,12 +112,11 @@ def _optimizar_imagen_pil(img) -> tuple[bytes, str]:
 
 
 def _optimizar_bytes(img_bytes: bytes, mime: str) -> tuple[bytes, str]:
-    if len(img_bytes) < 350_000 and mime == "image/jpeg":
-        return img_bytes, mime
-    from PIL import Image
-
     with Image.open(BytesIO(img_bytes)) as img:
-        return _optimizar_imagen_pil(img)
+        img, rotada = _corregir_angulo(img)
+        if not rotada and len(img_bytes) < 350_000 and mime == "image/jpeg":
+            return img_bytes, mime
+        return _optimizar_imagen_pil(img, corregir_angulo=False)
 
 
 def iterar_paginas(ruta: Path) -> Iterator[tuple[bytes, str]]:
