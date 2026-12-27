@@ -1,4 +1,5 @@
 import time
+import re 
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from io import BytesIO
@@ -15,11 +16,45 @@ MIME_MAP = {
 }
 
 TRANSIENT_CODES = ("429", "RESOURCE_EXHAUSTED", "503", "UNAVAILABLE")
-MAX_WORKERS = 4
+MAX_WORKERS = 1
 MAX_IMAGE_SIDE = 1600
 JPEG_QUALITY = 85
 
+_MIN_INTERVALO = 4.2
+_ultima_llamada = None
+_RE_RETRY = re.compile(r"retry in ([\d.]+)s|['\"]retryDelay['\"]\s*:\s*['\"]([\d.]+)s['\"]", re.IGNORECASE)
 
+def _espera_429(mensaje: str, intento: int) -> float:
+    m = _RE_RETRY.search(mensaje)
+    if m:
+        return float(m.group(1) or m.group(2)) + 2.0
+    return 20.0 * (intento + 1)
+
+
+def _generar_con_pausa(client, model, contents, config=None, intentos=3):
+    global _ultima_llamada
+    for i in range(intentos):
+        if _ultima_llamada is not None:
+            faltan = _MIN_INTERVALO - (time.monotonic() - _ultima_llamada)
+            if faltan > 0:
+                time.sleep(faltan)
+        _ultima_llamada = time.monotonic()
+        try:
+            return client.models.generate_content(
+                model=model,
+                contents=contents,
+                config=config,
+            )
+        except Exception as e:
+            texto = str(e)
+            es_429 = getattr(e, "code", None) == 429 or "RESOURCE_EXHAUSTED" in texto
+            es_diario = "PerDay" in texto or "per day" in texto.lower()
+            if es_429 and not es_diario and i < intentos - 1:
+                time.sleep(_espera_429(texto, i))
+                continue
+            raise
+
+        
 def contar_paginas(ruta: Path) -> int:
     if ruta.suffix.lower() != ".pdf":
         return 1
@@ -83,7 +118,7 @@ def consultar_gemini(client, model: str, img_bytes: bytes, mime: str, prompt: st
 
     for intento in range(reintentos + 1):
         try:
-            resp = client.models.generate_content(
+            resp = _generar_con_pausa(client,
                 model=model,
                 contents=[
                     prompt,
